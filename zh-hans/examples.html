@@ -307,6 +307,20 @@
 
     codeSnippetEl.textContent = codeSnippet;
 
+    // Show SVG as an image, never as live markup: an <img> runs no script, so
+    // event-handler attributes in an SVG cannot act on this page.
+    function svgImage(content, className) {
+      const url = URL.createObjectURL(new Blob([content], { type: 'image/svg+xml' }));
+      const img = document.createElement('img');
+      img.className = className;
+      img.alt = '';
+      const release = () => URL.revokeObjectURL(url);
+      img.addEventListener('load', release, { once: true });
+      img.addEventListener('error', release, { once: true });
+      img.src = url;
+      return img;
+    }
+
     // Check if content is SVG
     function isSvgContent(content) {
       return content.trim().startsWith('<svg');
@@ -331,15 +345,7 @@
           const response = await fetch(`../cids/${item.cid}`);
           const content = await response.text();
           
-          const thumbnail = document.createElement('div');
-          thumbnail.innerHTML = content;
-          const svgEl = thumbnail.querySelector('svg');
-          if (svgEl) {
-            svgEl.classList.add('cid-thumbnail');
-            svgEl.removeAttribute('width');
-            svgEl.removeAttribute('height');
-            button.appendChild(svgEl);
-          }
+          button.appendChild(svgImage(content, 'cid-thumbnail'));
         } catch (error) {
           console.error('Error loading SVG:', error);
           // Fallback to text preview
@@ -399,11 +405,11 @@
         // Display results in the validation section
         referenceCidEl.textContent = selectedCid;
         calculatedCidEl.textContent = calculatedCid;
-        contentPreviewEl.textContent = content.substring(0, 100);
+        // Check if CIDs match; unverified bytes are never shown
+        const matches = calculatedCid === selectedCid;
+        contentPreviewEl.textContent = matches ? content.substring(0, 100) : '';
         contentLengthEl.textContent = `${content.length} 字节`;
         
-        // Check if CIDs match
-        const matches = calculatedCid === selectedCid;
         statusDiv.innerHTML = matches
           ? '<span class="status-icon success"></span> CID 匹配！'
           : '<span class="status-icon failure"></span> CID 不匹配';
@@ -412,21 +418,19 @@
 
         // Display full content in the dedicated area
         fullContentDisplay.innerHTML = '';
-        if (isSvgContent(content)) {
-          const svgContainer = document.createElement('div');
-          svgContainer.innerHTML = content;
-          const svgEl = svgContainer.querySelector('svg');
-          if (svgEl) {
-            svgEl.classList.add('full-content-image');
-            fullContentDisplay.appendChild(svgEl);
+        if (matches) {
+          if (isSvgContent(content)) {
+            fullContentDisplay.appendChild(svgImage(content, 'full-content-image'));
+          } else {
+            const textDiv = document.createElement('div');
+            textDiv.className = 'full-content-text';
+            textDiv.textContent = content;
+            fullContentDisplay.appendChild(textDiv);
           }
+          fullContentDiv.classList.remove('hidden');
         } else {
-          const textDiv = document.createElement('div');
-          textDiv.className = 'full-content-text';
-          textDiv.textContent = content;
-          fullContentDisplay.appendChild(textDiv);
+          fullContentDiv.classList.add('hidden');
         }
-        fullContentDiv.classList.remove('hidden');
 
       } catch (error) {
         console.error('Error processing CID:', error);

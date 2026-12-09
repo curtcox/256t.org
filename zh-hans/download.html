@@ -703,6 +703,45 @@
       }
     }
 
+    // Read at most the length the CID declares; a longer body cannot match it,
+    // so stop reading instead of buffering whatever the server sends.
+    async function readBounded(response, limit) {
+      const reader = response.body.getReader();
+      const chunks = [];
+      let received = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += value.length;
+        if (received > limit) {
+          await reader.cancel();
+          throw new Error(`Response is longer than the ${limit} bytes the CID declares`);
+        }
+        chunks.push(value);
+      }
+      const content = new Uint8Array(received);
+      let offset = 0;
+      for (const chunk of chunks) {
+        content.set(chunk, offset);
+        offset += chunk.length;
+      }
+      return content;
+    }
+
+    // Show SVG as an image, never as live markup: an <img> runs no script, so
+    // event-handler attributes in someone's SVG cannot act on this page.
+    function svgImage(content, className) {
+      const url = URL.createObjectURL(new Blob([content], { type: 'image/svg+xml' }));
+      const img = document.createElement('img');
+      img.className = className;
+      img.alt = '';
+      const release = () => URL.revokeObjectURL(url);
+      img.addEventListener('load', release, { once: true });
+      img.addEventListener('error', release, { once: true });
+      img.src = url;
+      return img;
+    }
+
     // Check if content is SVG
     function isSvgContent(content) {
       const text = typeof content === 'string' ? content : new TextDecoder().decode(content);
@@ -849,8 +888,7 @@
           throw new Error(`HTTP ${response.status}: ${response.statusText}`);
         }
         
-        const arrayBuffer = await response.arrayBuffer();
-        const content = new Uint8Array(arrayBuffer);
+        const content = await readBounded(response, decodeLength(cid));
         const computed = await computeCid(content);
         const isValid = computed === cid;
         
@@ -868,7 +906,8 @@
         // Show preview (first 100 characters)
         const decoder = new TextDecoder('utf-8', { fatal: false });
         const contentText = decoder.decode(content);
-        contentPreviewEl.textContent = contentText.substring(0, 100);
+        // Unverified bytes are never shown (PRINCIPLES.md §6.1)
+        contentPreviewEl.textContent = isValid ? contentText.substring(0, 100) : '';
         
         // Check if CIDs match
         if (isValid) {
@@ -880,23 +919,19 @@
         // Update literal section with actual content if applicable
         displayLiteralCidInfo(cid);
         
-        // Display full content
+        // Display full content, only when it matches its CID
         fullContentDisplay.innerHTML = '';
-        if (isSvgContent(content)) {
-          const svgContainer = document.createElement('div');
-          svgContainer.innerHTML = contentText;
-          const svgEl = svgContainer.querySelector('svg');
-          if (svgEl) {
-            svgEl.classList.add('full-content-image');
-            fullContentDisplay.appendChild(svgEl);
+        if (isValid) {
+          if (isSvgContent(content)) {
+            fullContentDisplay.appendChild(svgImage(content, 'full-content-image'));
+          } else {
+            const textDiv = document.createElement('div');
+            textDiv.className = 'full-content-text';
+            textDiv.textContent = contentText;
+            fullContentDisplay.appendChild(textDiv);
           }
-        } else {
-          const textDiv = document.createElement('div');
-          textDiv.className = 'full-content-text';
-          textDiv.textContent = contentText;
-          fullContentDisplay.appendChild(textDiv);
+          fullContentDiv.classList.remove('hidden');
         }
-        fullContentDiv.classList.remove('hidden');
         
       } catch (error) {
         console.error('Download error:', error);

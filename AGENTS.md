@@ -13,14 +13,6 @@ it here once approved (PRINCIPLES.md §13).
 From the first audit against the default branch on 2026-12-09. Each entry is backed by evidence in
 this repository; rules not yet checked are listed separately. Remove an entry when it is fixed.
 
-- **§6.1** `download.html` shows fetched content even when the computed CID does not match. It
-  reports "CID does not match!" and renders anyway. Plan: render nothing unless the CID matches.
-- **§5.5** `download.html` reads the whole response without a size bound (`response.arrayBuffer()`),
-  rather than capping at the length the CID declares. Plan: stream with a limit equal to that
-  length, and abort if it is exceeded.
-- **§5.4** `download.html` renders fetched SVG as live markup rather than as an inert image (owner
-  has details). Plan: render SVG as an `<img>` from a Blob URL, or as text, as
-  `browser-support/web/resolver.mjs` already does.
 - **§8.3.3, §10.5** "Remember connection" stores the desktop helper's connection URL, which
   browser-support/README.md documents as a bearer capability, in 256t.org's localStorage
   (`browser-support/web/connection-preference.mjs`). Plan: owner to decide whether to keep it
